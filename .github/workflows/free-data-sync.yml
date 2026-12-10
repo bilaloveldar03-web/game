@@ -1,7 +1,7 @@
 name: Free football data sync
 on:
   schedule:
-    - cron: '37 */4 * * *'
+    - cron: '7,37 * * * *'
   workflow_dispatch:
   push:
     paths:
@@ -23,14 +23,24 @@ jobs:
           python-version: '3.12'
       - name: Test feed validation
         run: python -m unittest discover -s data-sync -p 'test_*.py'
+      - name: Refresh football news and scoreboards
+        run: python data-sync/football_wire.py
       - name: Validate and refresh public data
         env:
           FOOTBALL_DATA_API_KEY: ${{ secrets.FOOTBALL_DATA_API_KEY }}
-        run: python data-sync/collector.py
+        run: |
+          python - <<'PY'
+          import os, json, subprocess, datetime as dt
+          from pathlib import Path
+          stamp=json.loads(Path('data/live.json').read_text()).get('generatedAt')
+          now=dt.datetime.now(dt.timezone.utc)
+          if os.environ.get('GITHUB_EVENT_NAME') != 'schedule' or not stamp or now-dt.datetime.fromisoformat(stamp)>=dt.timedelta(hours=4):
+              subprocess.run(['python','data-sync/collector.py'],check=True)
+          PY
       - name: Publish changed data only
         shell: bash
         run: |
-          git add -- data/live.json
+          git add -- data/live.json data/football-wire.json
           if ! git diff --cached --quiet; then
             git config user.name 'github-actions[bot]'
             git config user.email '41898282+github-actions[bot]@users.noreply.github.com'

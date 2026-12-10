@@ -367,6 +367,23 @@ def main():
         output['snapshotStatus'] = 'error'
     output = merge_snapshot(output, previous, snapshot, catalog, today)
     output = refresh_football_data(output, config, catalog, today, client)
+    from public_results import FILES, csv_league
+    output['publicResults'] = {}
+    for lg in FILES:
+        if output['footballData'].get('leagues', {}).get(lg) == 'ok':
+            continue
+        try:
+            league = csv_league(lg, config, catalog, output['leagues'][lg], today, standings)
+            if league is not None:
+                validate_snapshot({**output, 'asOf': today, 'leagues': {lg: league}}, catalog, today)
+                output['leagues'][lg] = league
+                output['asOf'] = max(output['asOf'], league['dataAsOf'])
+                output['verifiedAt'] = league['verifiedAt']
+            output['publicResults'][lg] = 'ok'
+        except (ValueError, KeyError, TypeError, OSError) as exc:
+            output['publicResults'][lg] = 'unavailable'
+            print(f'Public results {lg}: {exc}')
+    summarize(output)
     output['generatedAt'] = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     output['runner'] = 'github-actions' if os.environ.get('GITHUB_ACTIONS') == 'true' else 'local'
     atomic_write(target, output)
