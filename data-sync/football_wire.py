@@ -13,6 +13,7 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from collector import atomic_write
+from season_events import coaches, transfers
 
 LEAGUES = {'EPL':'eng.1','ENG2':'eng.2','BUND':'ger.1','LALIGA':'esp.1',
            'L1':'fra.1','SERIEA':'ita.1','ERED':'ned.1','POR':'por.1'}
@@ -113,6 +114,8 @@ def headlines(publisher,now):
 
 def update(previous,now):
     tasks={lg:(lambda lg=lg:scores(lg,now)) for lg in LEAGUES}
+    tasks.update({'coaches-'+lg:(lambda lg=lg:coaches(lg,now,download)) for lg in LEAGUES})
+    tasks.update({'moves-'+w:(lambda w=w:transfers(w,now,download)) for w in ('summer','winter')})
     tasks.update({'injuries':lambda:injuries(now),'valuations':lambda:valuations(now)})
     tasks.update({n:(lambda n=n:headlines(n,now)) for n in PUBLISHERS})
     def run(pair):
