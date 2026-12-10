@@ -389,6 +389,21 @@ def main():
             output['publicResults'][lg] = 'unavailable'
             output['publicResultsIssues'][lg] = str(exc)[:140]
             print(f'Public results {lg}: {exc}')
+    from concurrent.futures import ThreadPoolExecutor
+    from public_results import calendar, apply_calendar
+    from football_wire import download
+    def calendars(lg):
+        try:return lg,calendar(lg,config['season'],today,download)
+        except (ValueError,KeyError,TypeError,OSError):return lg,[]
+    fallback=[lg for lg in FILES if output['footballData'].get('leagues',{}).get(lg)!='ok']
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        for lg,entries in pool.map(calendars,fallback):
+            if not entries:continue
+            try:
+                league=apply_calendar(lg,entries,output['leagues'][lg],catalog,config,today)
+                validate_snapshot({**output,'leagues':{lg:league}},catalog,today)
+                output['leagues'][lg]=league
+            except (ValueError,KeyError,TypeError):continue
     summarize(output)
     output['generatedAt'] = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')
     output['runner'] = 'github-actions' if os.environ.get('GITHUB_ACTIONS') == 'true' else 'local'

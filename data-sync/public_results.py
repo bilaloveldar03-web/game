@@ -100,3 +100,45 @@ def csv_league(lg, config, catalog, old, today, compute, loader=None, upcoming=(
             'checkedAt':today,'lastSuccess':today,'verifiedAt':dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
             'dataAsOf':latest,'fixtures':games,'table':rows,'tableKind':'calculated','notes':[],
             'missingPastResults':sum(f['date']<today and f['score'] is None for f in games)}
+
+# Public fixture lists contain scheduled matches beyond the weekend odds CSV.
+SCHEDULES={'EPL':'epl','ENG2':'championship','BUND':'bundesliga','LALIGA':'la-liga','L1':'ligue-1',
+           'SERIEA':'serie-a','ERED':'eredivisie','POR':'primeira-liga'}
+
+def calendar(lg,season,today,load):
+    import json
+    year=season[:4]; url='https://fixturedownload.com/feed/json/'+SCHEDULES[lg]+'-'+year
+    try:
+        data=json.loads(load(url));rows=[]
+        if not isinstance(data,list) or len(data)<30:raise ValueError('incomplete calendar')
+        for f in data:
+            kickoff=dt.datetime.fromisoformat(f['DateUtc'].replace('Z','+00:00'))
+            kickoff=kickoff.replace(tzinfo=dt.timezone.utc) if kickoff.tzinfo is None else kickoff
+            if kickoff.date().isoformat()>=today and f.get('HomeTeamScore') is None:
+                rows.append((f['HomeTeam'],f['AwayTeam'],kickoff.isoformat(),f.get('RoundNumber') or 0,url))
+        if rows:return rows
+    except (OSError,ValueError,TypeError,KeyError):pass
+    if lg!='EPL': return []
+    # The league supplies current fixtures and stable numeric team IDs without a token.
+    source='https://fantasy.premierleague.com/fixtures'
+    teams={r['id']:r['name'] for r in json.loads(load('https://fantasy.premierleague.com/api/bootstrap-static/'))['teams']}
+    matches=json.loads(load('https://fantasy.premierleague.com/api/fixtures/'))
+    return [(teams[f['team_h']],teams[f['team_a']],f['kickoff_time'],f.get('event') or 0,source) for f in matches
+            if f.get('kickoff_time') and f['kickoff_time'][:10]>=today and not f.get('started')]
+
+
+def apply_calendar(lg,entries,league,catalog,config,today):
+    names,_=_club_names(lg,catalog,config)
+    for alias,target in ALIASES.items():
+        if _club_key(target) in names:names[_club_key(alias)]=names[_club_key(target)]
+    fixtures={(r['home'],r['away']):r for r in league['fixtures']};sources=set();season_end=str(int(config['season'][:4])+1)+'-07-01'
+    for home,away,kickoff,matchday,source in entries:
+        pair=names.get(_club_key(home)),names.get(_club_key(away));old=fixtures.get(pair,{})
+        if None in pair or pair[0]==pair[1] or old.get('score') is not None:continue
+        day=dt.datetime.fromisoformat(kickoff.replace('Z','+00:00')).astimezone(dt.timezone(dt.timedelta(hours=5))).date().isoformat()
+        if not today<=day<season_end:continue
+        fixtures[pair]={'home':pair[0],'away':pair[1],'score':None,'date':day,'source':source,'round':matchday,'kickoff':kickoff,'providerStatus':'TIMED','status':'scheduled'}
+        sources.add(source)
+    if not sources:return league
+    return {**league,'fixtures':sorted(fixtures.values(),key=lambda f:(f['date'],f['home'],f['away'])),
+            'sources':list(dict.fromkeys([*(league.get('sources') or [league['source']]),*sorted(sources)]))}
