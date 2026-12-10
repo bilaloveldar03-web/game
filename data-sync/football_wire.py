@@ -14,6 +14,7 @@ from urllib.request import Request, urlopen
 
 from collector import atomic_write
 from season_events import coaches, transfers
+from market_history import refresh as refresh_histories
 
 LEAGUES = {'EPL':'eng.1','ENG2':'eng.2','BUND':'ger.1','LALIGA':'esp.1',
            'L1':'fra.1','SERIEA':'ita.1','ERED':'ned.1','POR':'por.1'}
@@ -174,7 +175,19 @@ def update(previous,now):
             print(key, type(exc).__name__, str(exc)[:160])
             return key,{**old,'ok':False,'reason':str(exc)[:155],'rows':old.get('rows',[])}
     with ThreadPoolExecutor(max_workers=5) as pool:
-        return {'version':1,'checked':now.isoformat(),'parts':dict(pool.map(run,tasks.items()))}
+        parts=dict(pool.map(run,tasks.items()))
+    prior=previous.get('parts',{}).get('valueHistory',{})
+    try:
+        history=refresh_histories(parts['valuations']['rows'],prior,now,download) if parts['valuations']['rows'] else prior
+    except (OSError,ValueError) as exc:history={**prior,'ok':False,'rows':prior.get('rows',[]),'reason':str(exc)[:155]}
+    parts['valueHistory']=history
+    known={r['id']:r for r in history.get('rows',[]) if r.get('valuedOn')}
+    for p in parts['valuations']['rows']:
+        r=known.get(p['id'])
+        if not r or r['observed']<p['observed'] or (r['eur']!=p['eur'] and r['valuedOn']<p['observed']):continue
+        if p['eur']!=r['eur']:p.update(previousEUR=p['eur'],previousDate=p['observed'])
+        p.update(eur=r['eur'],valuedOn=r['valuedOn'],observed=r['observed'])
+    return {'version':1,'checked':now.isoformat(),'parts':parts}
 
 if __name__=='__main__':
     path=Path(__file__).resolve().parents[1]/'data/football-wire.json'
