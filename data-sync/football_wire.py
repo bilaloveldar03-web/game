@@ -21,7 +21,8 @@ ESPN='https://site.api.espn.com/apis/site/v2/sports/soccer/'
 FPL='https://fantasy.premierleague.com/api/bootstrap-static/'
 MARKET='https://raw.githubusercontent.com/delta96040/dugout/main/data/reference/transfermarkt_squads.csv'
 PUBLISHERS={'Transfermarkt':'https://www.transfermarkt.com/rss/news','BBC Sport':'https://feeds.bbci.co.uk/sport/football/rss.xml',
-            'Sky Sports':'https://www.skysports.com/rss/11095'}
+            'Sky Sports':'https://www.skysports.com/rss/11095',
+            'Football wages':'https://news.google.com/rss/search?'+urllib.parse.urlencode({'q':'("Premier League" OR "La Liga" OR "Bundesliga" OR "Serie A" OR "Ligue 1") ("wages" OR "salary" OR "pay cut" OR "pay rise") when:30d','hl':'en-GB','gl':'GB','ceid':'GB:en'})}
 KEYWORDS={
  'coaches':r'\b(sack(?:ed|s|ing)?|dismiss(?:ed|al)?|steps? down|resigns?|head coach|new manager|managerial|appoint(?:s|ed|ment)?)\b',
  'wages':r'\b(wages?|salary|salaries|pay rise|pay cut|pay deal|pay packet)\b',
@@ -49,17 +50,29 @@ def safe_link(url):
 def scores(lg,now):
     day=now.astimezone(dt.timezone(dt.timedelta(hours=5))).date()
     span=(day-dt.timedelta(days=1)).strftime('%Y%m%d')+'-'+(day+dt.timedelta(days=1)).strftime('%Y%m%d')
-    data=json.loads(download(ESPN+LEAGUES[lg]+'/scoreboard?limit=100&dates='+span))
-    if not isinstance(data.get('events'),list) or not any(x.get('slug')==LEAGUES[lg] or x.get('abbreviation') for x in data.get('leagues',[])):
-        raise ValueError('unrecognized scoreboard: ' + str(list(data))[:80])
+    # Different competition feeds support different date filters. Reject unrelated days.
+    attempts=[ESPN+LEAGUES[lg]+'/scoreboard?dates='+span, ESPN+LEAGUES[lg]+'/scoreboard?dates='+day.strftime('%Y%m%d'), ESPN+LEAGUES[lg]+'/scoreboard']
+    errors=[]
+    for endpoint in attempts:
+        try:
+            data=json.loads(download(endpoint))
+            if not isinstance(data.get('events'),list) or not data.get('leagues'):
+                raise ValueError('unrecognized scoreboard')
+            if endpoint==attempts[-1] and not any(abs((instant(e['date']).date()-day).days)<=1 for e in data['events']):
+                raise ValueError('default scoreboard covers a different date')
+            break
+        except (ValueError,OSError) as exc:errors.append(str(exc)[:65])
+    else:
+        if lg=='EPL': return fpl_scores(now)
+        raise ValueError(' / '.join(errors))
     out=[]
     for event in data['events']:
         c=event['competitions'][0]
         teams={x['homeAway']:x for x in c['competitors']}
         state=event['status']['type']
         kickoff=instant(event['date'])
-        if abs((kickoff.date()-day).days)>2:continue
-        row={'id':str(event['id']),'league':lg,'home':teams['home']['team']['displayName'],
+        if abs((kickoff.astimezone(dt.timezone(dt.timedelta(hours=5))).date()-day).days)>1:continue
+        row={'id':str(event['id']),'provider':'ESPN','league':lg,'home':teams['home']['team']['displayName'],
              'away':teams['away']['team']['displayName'],'kickoff':kickoff.isoformat(),
              'state':state['state'],'detail':state.get('shortDetail',state['name']),
              'url':'https://www.espn.com/soccer/match/_/gameId/'+str(int(event['id']))}
@@ -69,6 +82,21 @@ def scores(lg,now):
                 row['score']=[int(n) for n in values]
         out.append(row)
     return out
+
+def fpl_scores(now):
+    teams={t['id']:t['name'] for t in json.loads(download(FPL))['teams']}
+    matches=json.loads(download('https://fantasy.premierleague.com/api/fixtures/'))
+    if len(teams)!=20 or not isinstance(matches,list) or len(matches)<100:raise ValueError('incomplete FPL fixtures')
+    tz=dt.timezone(dt.timedelta(hours=5));today=now.astimezone(tz).date();rows=[]
+    for f in matches:
+        if not f.get('kickoff_time') or abs((instant(f['kickoff_time']).astimezone(tz).date()-today).days)>1:continue
+        state='post' if f['finished'] or f.get('finished_provisional') else 'in' if f['started'] else 'pre'
+        row={'id':str(f['id']),'league':'EPL','provider':'Fantasy Premier League','home':teams[f['team_h']],'away':teams[f['team_a']],
+             'state':state,'kickoff':f['kickoff_time'],'detail':str(f['minutes'])+"'" if state=='in' else '',
+             'url':'https://fantasy.premierleague.com/fixtures'}
+        if state!='pre' and all(isinstance(f[k],int) for k in ('team_h_score','team_a_score')):row['score']=[f['team_h_score'],f['team_a_score']]
+        rows.append(row)
+    return rows
 
 def injuries(now):
     data=json.loads(download(FPL))
@@ -109,7 +137,12 @@ def headlines(publisher,now):
             continue
         if not safe_link(url) or not now-dt.timedelta(days=35)<=date<=now+dt.timedelta(minutes=5):continue
         kinds=[kind for kind,r in KEYWORDS.items() if re.search(r,title+' '+desc,re.I)]
-        if kinds:rows.append({'title':title,'url':url,'date':date.isoformat(),'kinds':kinds,'publisher':publisher})
+        outlet=publisher
+        if publisher=='Football wages':
+            outlet=clean(item.findtext('source'))
+            if not outlet or not re.search(r'BBC|Sky Sports|ESPN|Guardian|Reuters|Independent|Athletic|Telegraph|Sport Bild|Marca|L.Équipe|football.london|Evening Standard|Goal.com',outlet,re.I):continue
+            kinds=['wages'] if 'wages' in kinds else []
+        if kinds:rows.append({'title':title,'url':url,'date':date.isoformat(),'kinds':kinds,'publisher':outlet})
     return rows
 
 def update(previous,now):

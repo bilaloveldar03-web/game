@@ -33,7 +33,7 @@ def csv_league(lg, config, catalog, old, today, compute, loader=None):
     year = config['season'].replace('-', '')[2:]
     url = f'https://www.football-data.co.uk/mmz4281/{year}/{FILES[lg]}.csv'
     if loader is None:
-        with urlopen(Request(url, headers={'User-Agent':'FNLManager/1.0'}), timeout=12) as res:
+        with urlopen(Request(url, headers={'User-Agent':'FNLManager/1.0'}), timeout=24) as res:
             content = res.read(2_000_001)
     else:
         content = loader(url)
