@@ -367,14 +367,18 @@ def main():
         output['snapshotStatus'] = 'error'
     output = merge_snapshot(output, previous, snapshot, catalog, today)
     output = refresh_football_data(output, config, catalog, today, client)
-    from public_results import FILES, csv_league
+    from public_results import FILES, csv_league, fixture_list
+    try:
+        upcoming=fixture_list()
+    except (OSError,ValueError):
+        upcoming=[]
     output['publicResults'] = {}
     output['publicResultsIssues'] = {}
     for lg in FILES:
         if output['footballData'].get('leagues', {}).get(lg) == 'ok':
             continue
         try:
-            league = csv_league(lg, config, catalog, output['leagues'][lg], today, standings)
+            league = csv_league(lg, config, catalog, output['leagues'][lg], today, standings, upcoming=upcoming)
             if league is not None:
                 validate_snapshot({**output, 'asOf': today, 'leagues': {lg: league}}, catalog, today)
                 output['leagues'][lg] = league

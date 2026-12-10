@@ -29,7 +29,15 @@ ALIASES = {
     'Sparta Rotterdam':'Sparta Rotterdam','Graafschap':'De Graafschap','Nijmegen':'NEC Nijmegen',
     'For Sittard':'Fortuna Sittard','Den Haag':'ADO Den Haag','Zwolle':'PEC Zwolle','Go Ahead Eagles':'Go Ahead Eagles',
 }
-def csv_league(lg, config, catalog, old, today, compute, loader=None):
+UPCOMING='https://www.football-data.co.uk/fixtures.csv'
+
+def fixture_list():
+    with urlopen(Request(UPCOMING,headers={'User-Agent':'FNLManager/1.0'}),timeout=15) as res:
+        body=res.read(2_000_001)
+    if len(body)>2_000_000:raise ValueError('oversized fixture list')
+    return list(csv.DictReader(io.StringIO(body.decode('utf-8-sig',errors='replace'))))
+
+def csv_league(lg, config, catalog, old, today, compute, loader=None, upcoming=()):
     year = config['season'].replace('-', '')[2:]
     url = f'https://www.football-data.co.uk/mmz4281/{year}/{FILES[lg]}.csv'
     if loader is None:
@@ -44,13 +52,13 @@ def csv_league(lg, config, catalog, old, today, compute, loader=None):
         if _club_key(target) in names:
             names[_club_key(alias)] = names[_club_key(target)]
     pairs = {}
+    def match_club(label):
+        if _club_key(label) not in names:
+            raise ValueError('unknown club '+label[:60])
+        return names[_club_key(label)]
     for row in csv.DictReader(io.StringIO(content.decode('utf-8-sig',errors='replace'))):
         if not row.get('HomeTeam') or row.get('FTHG') in (None,'') or row.get('FTAG') in (None,''):
             continue
-        def match_club(label):
-            if _club_key(label) not in names:
-                raise ValueError('unknown club '+label[:60])
-            return names[_club_key(label)]
         h,a = match_club(row['HomeTeam']),match_club(row['AwayTeam'])
         rawdate=row['Date'].strip()
         day=dt.datetime.strptime(rawdate,'%d/%m/%Y' if len(rawdate)==10 else '%d/%m/%y').date().isoformat()
@@ -62,8 +70,6 @@ def csv_league(lg, config, catalog, old, today, compute, loader=None):
     latest=max(f['date'] for f in pairs.values())
     if latest < (old.get('dataAsOf') or '') or any((f['home'],f['away']) not in pairs for f in old['fixtures'] if f.get('score') is not None):
         raise ValueError('incomplete or older history')
-    if latest==old.get('dataAsOf') and all(pairs.get((f['home'],f['away']),{}).get('score')==f['score'] for f in old['fixtures'] if f.get('score') is not None) and len(pairs)==sum(f.get('score') is not None for f in old['fixtures']):
-        return None
     fixtures=deepcopy(pairs)
     for f in old['fixtures']:
         pair=f['home'],f['away']
@@ -71,6 +77,14 @@ def csv_league(lg, config, catalog, old, today, compute, loader=None):
             fixtures[pair]=deepcopy(f)
         elif f.get('round'):
             fixtures[pair]['round']=f['round']
+    for row in upcoming:
+        if row.get('Div')!=FILES[lg]:continue
+        try:
+            date_text=row['Date'].strip(); day=dt.datetime.strptime(date_text,'%d/%m/%Y' if len(date_text)==10 else '%d/%m/%y').date().isoformat()
+            h,a=match_club(row['HomeTeam']),match_club(row['AwayTeam'])
+        except (ValueError,KeyError):continue
+        if day<today or day>=str(int(config['season'][:4])+1)+'-07-01' or (h,a) in pairs or h==a:continue
+        fixtures[h,a]={'home':h,'away':a,'score':None,'date':day,'source':UPCOMING,'status':'scheduled','round':fixtures.get((h,a),{}).get('round',0)}
     games=sorted(fixtures.values(),key=lambda f:(f['date'],f['home'],f['away']))
     rows=compute(games,ids,today)
     adjustments={r['club']:r.get('adjustment',0) for r in old['table']}
@@ -81,7 +95,7 @@ def csv_league(lg, config, catalog, old, today, compute, loader=None):
     rows.sort(key=lambda t:(-t['pts'],t['ga']-t['gf'],-t['gf'],t['club']))
     for pos,r in enumerate(rows,1):
         r['rank']=pos
-    return {**old,'status':'ok','provider':'football-data.co.uk','source':url,'sources':[url],
+    return {**old,'status':'ok','provider':'football-data.co.uk','source':url,'sources':[url,UPCOMING] if any(f['source']==UPCOMING for f in games) else [url],
             'checkedAt':today,'lastSuccess':today,'verifiedAt':dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
             'dataAsOf':latest,'fixtures':games,'table':rows,'tableKind':'calculated','notes':[],
             'missingPastResults':sum(f['date']<today and f['score'] is None for f in games)}
