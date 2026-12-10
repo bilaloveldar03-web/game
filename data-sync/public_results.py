@@ -10,6 +10,7 @@ from football_data import _club_key, _club_names
 FILES = {'EPL': 'E0', 'ENG2': 'E1', 'BUND': 'D1', 'LALIGA': 'SP1',
          'L1': 'F1', 'SERIEA': 'I1', 'ERED': 'N1', 'POR': 'P1'}
 ALIASES = {
+    'PSV Eindhoven':'PSV','G.A. Eagles':'Go Ahead Eagles','FC Twente Enschede':'FC Twente',
     'Brighton': 'Brighton & Hove Albion', 'Coventry': 'Coventry City', 'Hull': 'Hull City',
     'Ipswich': 'Ipswich Town', 'Leeds': 'Leeds United','Man City': 'Manchester City',
     'Man United': 'Manchester United', 'Newcastle': 'Newcastle United', "Nott'm Forest": 'Nottingham Forest',

@@ -50,23 +50,22 @@ def safe_link(url):
 def scores(lg,now):
     day=now.astimezone(dt.timezone(dt.timedelta(hours=5))).date()
     span=(day-dt.timedelta(days=1)).strftime('%Y%m%d')+'-'+(day+dt.timedelta(days=1)).strftime('%Y%m%d')
-    # Different competition feeds support different date filters. Reject unrelated days.
-    attempts=[ESPN+LEAGUES[lg]+'/scoreboard?dates='+span, ESPN+LEAGUES[lg]+'/scoreboard?dates='+day.strftime('%Y%m%d'), ESPN+LEAGUES[lg]+'/scoreboard']
-    errors=[]
-    for endpoint in attempts:
+    base=ESPN+LEAGUES[lg]+'/scoreboard?dates='
+    def events(dates):
+        data=json.loads(download(base+dates))
+        if not isinstance(data.get('events'),list) or not data.get('leagues'):raise ValueError('unrecognized scoreboard')
+        return data['events']
+    try:
+        match_events=events(span)
+    except (ValueError,OSError):
         try:
-            data=json.loads(download(endpoint))
-            if not isinstance(data.get('events'),list) or not data.get('leagues'):
-                raise ValueError('unrecognized scoreboard')
-            if endpoint==attempts[-1] and not any(abs((instant(e['date']).date()-day).days)<=1 for e in data['events']):
-                raise ValueError('default scoreboard covers a different date')
-            break
-        except (ValueError,OSError) as exc:errors.append(str(exc)[:65])
-    else:
-        if lg=='EPL': return fpl_scores(now)
-        raise ValueError(' / '.join(errors))
+            match_events=[]
+            for days in (-1,0,1):match_events.extend(events((day+dt.timedelta(days=days)).strftime('%Y%m%d')))
+        except (ValueError,OSError):
+            if lg=='EPL':return fpl_scores(now)
+            raise
     out=[]
-    for event in data['events']:
+    for event in {str(e['id']):e for e in match_events}.values():
         c=event['competitions'][0]
         teams={x['homeAway']:x for x in c['competitors']}
         state=event['status']['type']
