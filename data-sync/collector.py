@@ -369,6 +369,7 @@ def main():
     output = refresh_football_data(output, config, catalog, today, client)
     from public_results import FILES, csv_league
     output['publicResults'] = {}
+    output['publicResultsIssues'] = {}
     for lg in FILES:
         if output['footballData'].get('leagues', {}).get(lg) == 'ok':
             continue
@@ -382,6 +383,7 @@ def main():
             output['publicResults'][lg] = 'ok'
         except (ValueError, KeyError, TypeError, OSError) as exc:
             output['publicResults'][lg] = 'unavailable'
+            output['publicResultsIssues'][lg] = str(exc)[:140]
             print(f'Public results {lg}: {exc}')
     summarize(output)
     output['generatedAt'] = dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds')

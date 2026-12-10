@@ -20,7 +20,7 @@ ESPN='https://site.api.espn.com/apis/site/v2/sports/soccer/'
 FPL='https://fantasy.premierleague.com/api/bootstrap-static/'
 MARKET='https://raw.githubusercontent.com/delta96040/dugout/main/data/reference/transfermarkt_squads.csv'
 PUBLISHERS={'Transfermarkt':'https://www.transfermarkt.com/rss/news','BBC Sport':'https://feeds.bbci.co.uk/sport/football/rss.xml',
-            'Sky Sports':'https://www.skysports.com/rss/12040'}
+            'Sky Sports':'https://www.skysports.com/rss/11095'}
 KEYWORDS={
  'coaches':r'\b(sack(?:ed|s|ing)?|dismiss(?:ed|al)?|steps? down|resigns?|head coach|new manager|managerial|appoint(?:s|ed|ment)?)\b',
  'wages':r'\b(wages?|salary|salaries|pay rise|pay cut|pay deal|pay packet)\b',
@@ -50,7 +50,7 @@ def scores(lg,now):
     span=(day-dt.timedelta(days=1)).strftime('%Y%m%d')+'-'+(day+dt.timedelta(days=1)).strftime('%Y%m%d')
     data=json.loads(download(ESPN+LEAGUES[lg]+'/scoreboard?limit=100&dates='+span))
     if not isinstance(data.get('events'),list) or not any(x.get('slug')==LEAGUES[lg] or x.get('abbreviation') for x in data.get('leagues',[])):
-        raise ValueError('unrecognized scoreboard')
+        raise ValueError('unrecognized scoreboard: ' + str(list(data))[:80])
     out=[]
     for event in data['events']:
         c=event['competitions'][0]
@@ -100,8 +100,12 @@ def headlines(publisher,now):
     for item in entries:
         title=clean(item.findtext('title'))[:240]
         desc=clean(item.findtext('description'))[:400]
-        url=item.findtext('link') or ''
-        date=email.utils.parsedate_to_datetime(item.findtext('pubDate') or '').astimezone(dt.timezone.utc)
+        url=(item.findtext('link') or '').strip()
+        if publisher=='Sky Sports' and '/football/' not in url:continue
+        try:
+            date=email.utils.parsedate_to_datetime(item.findtext('pubDate') or '').astimezone(dt.timezone.utc)
+        except (ValueError,TypeError,OverflowError):
+            continue
         if not safe_link(url) or not now-dt.timedelta(days=35)<=date<=now+dt.timedelta(minutes=5):continue
         kinds=[kind for kind,r in KEYWORDS.items() if re.search(r,title+' '+desc,re.I)]
         if kinds:rows.append({'title':title,'url':url,'date':date.isoformat(),'kinds':kinds,'publisher':publisher})
@@ -127,13 +131,13 @@ def update(previous,now):
                     elif before and before['eur']==row['eur'] and 'previousEUR' in before:
                         row.update(previousEUR=before['previousEUR'],previousDate=before['previousDate'])
             if key in PUBLISHERS:
-                recent=[r for r in old.get('rows',[]) if instant(r['date'])>=now-dt.timedelta(days=30)]
-                by_url={r['url']:r for r in recent+rows}
+                recent=[r for r in old.get('rows',[]) if instant(r['date'])>=now-dt.timedelta(days=30) and (key!='Sky Sports' or '/football/' in r['url'])]
+                by_url={r['url'].strip():{**r,'url':r['url'].strip()} for r in recent+rows}
                 rows=sorted(by_url.values(),key=lambda r:r['date'],reverse=True)[:150]
             return key,{'ok':True,'success':now.isoformat(),'rows':rows}
         except Exception as exc:
             print(key, type(exc).__name__, str(exc)[:160])
-            return key,{**old,'ok':False,'rows':old.get('rows',[])}
+            return key,{**old,'ok':False,'reason':str(exc)[:155],'rows':old.get('rows',[])}
     with ThreadPoolExecutor(max_workers=5) as pool:
         return {'version':1,'checked':now.isoformat(),'parts':dict(pool.map(run,tasks.items()))}
 
