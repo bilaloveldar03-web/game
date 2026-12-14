@@ -37,6 +37,8 @@ jobs:
           if os.environ.get('GITHUB_EVENT_NAME') != 'schedule' or not stamp or now-dt.datetime.fromisoformat(stamp)>=dt.timedelta(hours=4):
               subprocess.run(['python','data-sync/collector.py'],check=True)
           PY
+      - name: Apply full-time scores and reconcile standings
+        run: python data-sync/final_scores.py
       - name: Publish changed data only
         shell: bash
         run: |

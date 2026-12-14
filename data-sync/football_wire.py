@@ -74,7 +74,7 @@ def scores(lg,now):
         if abs((kickoff.astimezone(dt.timezone(dt.timedelta(hours=5))).date()-day).days)>1:continue
         row={'id':str(event['id']),'provider':'ESPN','league':lg,'home':teams['home']['team']['displayName'],
              'away':teams['away']['team']['displayName'],'kickoff':kickoff.isoformat(),
-             'state':state['state'],'detail':state.get('shortDetail',state['name']),
+             'state':state['state'],'detail':'FT' if state.get('completed') and state.get('name')=='STATUS_FULL_TIME' else state.get('shortDetail',state['name']),
              'url':'https://www.espn.com/soccer/match/_/gameId/'+str(int(event['id']))}
         if state['state'] in ('in','post'):
             values=[teams[side].get('score') for side in ('home','away')]
@@ -90,9 +90,9 @@ def fpl_scores(now):
     tz=dt.timezone(dt.timedelta(hours=5));today=now.astimezone(tz).date();rows=[]
     for f in matches:
         if not f.get('kickoff_time') or abs((instant(f['kickoff_time']).astimezone(tz).date()-today).days)>1:continue
-        state='post' if f['finished'] or f.get('finished_provisional') else 'in' if f['started'] else 'pre'
+        state='post' if f['finished'] else 'in' if f['started'] else 'pre'
         row={'id':str(f['id']),'league':'EPL','provider':'Fantasy Premier League','home':teams[f['team_h']],'away':teams[f['team_a']],
-             'state':state,'kickoff':f['kickoff_time'],'detail':str(f['minutes'])+"'" if state=='in' else '',
+             'state':state,'kickoff':f['kickoff_time'],'detail':str(f['minutes'])+"'" if state=='in' else ('FT' if state=='post' else ''),
              'url':'https://fantasy.premierleague.com/fixtures'}
         if state!='pre' and all(isinstance(f[k],int) for k in ('team_h_score','team_a_score')):row['score']=[f['team_h_score'],f['team_a_score']]
         rows.append(row)
