@@ -5,7 +5,8 @@ import io
 from copy import deepcopy
 from urllib.request import Request, urlopen
 
-from football_data import _club_key, _club_names
+from zoneinfo import ZoneInfo
+from football_data import TIME_ZONES, _club_key, _club_names
 
 FILES = {'EPL': 'E0', 'ENG2': 'E1', 'BUND': 'D1', 'LALIGA': 'SP1',
          'L1': 'F1', 'SERIEA': 'I1', 'ERED': 'N1', 'POR': 'P1'}
@@ -135,7 +136,7 @@ def apply_calendar(lg,entries,league,catalog,config,today):
     for home,away,kickoff,matchday,source in entries:
         pair=names.get(_club_key(home)),names.get(_club_key(away));old=fixtures.get(pair,{})
         if None in pair or pair[0]==pair[1] or old.get('score') is not None:continue
-        day=dt.datetime.fromisoformat(kickoff.replace('Z','+00:00')).astimezone(dt.timezone(dt.timedelta(hours=5))).date().isoformat()
+        day=dt.datetime.fromisoformat(kickoff.replace('Z','+00:00')).astimezone(ZoneInfo(TIME_ZONES[lg])).date().isoformat()
         if not today<=day<season_end:continue
         fixtures[pair]={'home':pair[0],'away':pair[1],'score':None,'date':day,'source':source,'round':matchday,'kickoff':kickoff,'providerStatus':'TIMED','status':'scheduled'}
         sources.add(source)

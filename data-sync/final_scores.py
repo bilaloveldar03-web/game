@@ -89,11 +89,18 @@ def main():
         events = list(wire['parts'][lg]['rows'])
         league = data['leagues'][lg]
         # Recover missed match days after a delayed run or a provider outage.
+        pending = set()
+        for fixture in league['fixtures']:
+            if fixture['score'] is not None:
+                continue
+            if fixture.get('kickoff'):
+                pending.add(instant(fixture['kickoff']).astimezone(ZoneInfo(TIME_ZONES[lg])).date())
+            else:
+                pending.add(dt.date.fromisoformat(fixture['date']))
         for offset in (3, 6):
             day = today - dt.timedelta(days=offset)
             if league['dataAsOf'] > (day+dt.timedelta(days=1)).isoformat() and not any(
-                f['score'] is None and abs((dt.date.fromisoformat(f['date'])-day).days) <= 1
-                for f in league['fixtures']):
+                abs((match_day-day).days) <= 1 for match_day in pending):
                 continue
             try:
                 events.extend(scores(lg, now - dt.timedelta(days=offset)))
