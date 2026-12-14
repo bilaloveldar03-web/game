@@ -15,14 +15,9 @@ EXTRA_NAMES = {
     'TSG Hoffenheim': 'Hoffenheim', 'Deportivo': 'Deportivo La Coruna',
     'Ajax Amsterdam': 'Ajax', 'Vitória de Guimarães': 'Vitoria Guimaraes',
     'Sporting Lisbon': 'Sporting CP', 'Sporting': 'Sporting CP',
-    'Borussia Mönchengladbach': 'Borussia Monchengladbach',
-    'Paris Saint-Germain': 'PSG', 'Eintracht Frankfurt': 'Eintracht Frankfurt',
-    'Real Betis Balompie': 'Real Betis', 'Racing Santander': 'Racing Santander',
+    'FC Cologne': 'FC Koln', 'Real Betis Balompie': 'Real Betis',
     'Bayern München': 'Bayern Munich', 'Athletic Bilbao': 'Athletic Club',
-    'Hamburg SV': 'Hamburger SV', 'Schalke 04': 'Schalke 04',
-    'Wolverhampton Wanderers': 'Wolverhampton Wanderers',
-    'Stade Brestois 29': 'Brest', 'LOSC Lille': 'Lille', 'Paderborn 07': 'Paderborn',
-    'Braga': 'Braga', 'Bologna': 'Bologna', 'AVS': 'AVS',
+    'Hamburg SV': 'Hamburger SV', 'LOSC Lille': 'Lille', 'Paderborn 07': 'Paderborn',
 }
 
 
@@ -94,11 +89,10 @@ def main():
         events = list(wire['parts'][lg]['rows'])
         league = data['leagues'][lg]
         # Recover missed match days after a delayed run or a provider outage.
-        start = today - dt.timedelta(days=7)
         for offset in (3, 6):
             day = today - dt.timedelta(days=offset)
             if league['dataAsOf'] > (day+dt.timedelta(days=1)).isoformat() and not any(
-                f['score'] is None and start.isoformat() <= f['date'] < (today-dt.timedelta(days=1)).isoformat()
+                f['score'] is None and abs((dt.date.fromisoformat(f['date'])-day).days) <= 1
                 for f in league['fixtures']):
                 continue
             try:

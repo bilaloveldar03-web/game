@@ -13,6 +13,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 from collector import atomic_write
+from football_data import TIME_ZONES
+from zoneinfo import ZoneInfo
 from season_events import coaches, transfers
 from market_history import refresh as refresh_histories
 
@@ -49,7 +51,8 @@ def safe_link(url):
     return p.scheme=='https' and p.hostname and not p.username and not p.password
 
 def scores(lg,now):
-    day=now.astimezone(dt.timezone(dt.timedelta(hours=5))).date()
+    zone=ZoneInfo(TIME_ZONES[lg])
+    day=now.astimezone(zone).date()
     span=(day-dt.timedelta(days=1)).strftime('%Y%m%d')+'-'+(day+dt.timedelta(days=1)).strftime('%Y%m%d')
     base=ESPN+LEAGUES[lg]+'/scoreboard?dates='
     def events(dates):
@@ -71,7 +74,7 @@ def scores(lg,now):
         teams={x['homeAway']:x for x in c['competitors']}
         state=event['status']['type']
         kickoff=instant(event['date'])
-        if abs((kickoff.astimezone(dt.timezone(dt.timedelta(hours=5))).date()-day).days)>1:continue
+        if abs((kickoff.astimezone(zone).date()-day).days)>1:continue
         row={'id':str(event['id']),'provider':'ESPN','league':lg,'home':teams['home']['team']['displayName'],
              'away':teams['away']['team']['displayName'],'kickoff':kickoff.isoformat(),
              'state':state['state'],'detail':'FT' if state.get('completed') and state.get('name')=='STATUS_FULL_TIME' else state.get('shortDetail',state['name']),
@@ -87,7 +90,7 @@ def fpl_scores(now):
     teams={t['id']:t['name'] for t in json.loads(download(FPL))['teams']}
     matches=json.loads(download('https://fantasy.premierleague.com/api/fixtures/'))
     if len(teams)!=20 or not isinstance(matches,list) or len(matches)<100:raise ValueError('incomplete FPL fixtures')
-    tz=dt.timezone(dt.timedelta(hours=5));today=now.astimezone(tz).date();rows=[]
+    tz=ZoneInfo('Europe/London');today=now.astimezone(tz).date();rows=[]
     for f in matches:
         if not f.get('kickoff_time') or abs((instant(f['kickoff_time']).astimezone(tz).date()-today).days)>1:continue
         state='post' if f['finished'] else 'in' if f['started'] else 'pre'
